@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>相机测试</title>
+<style>*{box-sizing:border-box}body{margin:0;font:17px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#1f2a27;background:#f4f6f5}main{max-width:560px;margin:0 auto;padding:16px}h1{font-size:22px;margin:4px 0 10px}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:14px;width:100%;margin:6px 0;background:#2f5d50;color:#fff}.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0}.s{color:#6b7672;font-size:14px}
+#v{position:relative;background:#111;border-radius:12px;overflow:hidden;height:210px;display:none}#v video{width:100%;height:100%;object-fit:cover;display:block}#v i{position:absolute;left:6%;right:6%;top:28%;bottom:28%;border:2px solid #fff;border-radius:8px}#v.ok i{border-color:#35d07f;border-width:5px}
+.row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #edf0ef;padding:8px 0}.row b{text-align:right}.g{color:#1c7a4c}.r{color:#b00020}#last{font-size:20px;font-weight:700;text-align:center;min-height:32px;margin:8px 0}</style></head>
+<body><main><h1>相机测试</h1><button id="go">打开相机</button><div id="v"><video playsinline muted></video><i></i></div><div id="last"></div>
+<div class="c" id="o"></div><div class="c s">扫 5 件不同的商品，听有没有「嘀」。然后截图。<br>最后把浏览器整个关掉，再打开这个链接，看「记住东西」那一行。</div>
+<div class="c s">相机打不开时，试拍一张条码：<input type="file" accept="image/*" capture="environment" id="ph"></div></main>
+<script>
+// 只认商品条码：EAN-13 / UPC-A / EAN-8。每条横线都要过校验位，再要几条线读到同一个码才算。
+var SC=(function(){
+  var L=['3211','2221','2122','1411','1132','1231','1114','1312','1213','3112'].map(function(s){return s.split('').map(Number)});
+  var G=L.map(function(p){return p.slice().reverse()});
+  var FIRST=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
+  function sum(c){var s=0,n=c.length;for(var i=0;i<n;i++)s+=(+c[n-1-i])*(i%2?3:1);return s%10===0}
+  function digit(r,i,both){
+    var t=r[i]+r[i+1]+r[i+2]+r[i+3],best=9,sec=9,d=-1,g=0;
+    for(var s=0;s<(both?2:1);s++)for(var k=0;k<10;k++){var p=(s?G:L)[k],e=0;for(var j=0;j<4;j++)e+=Math.abs(r[i+j]*7/t-p[j]);if(e<best){sec=best;best=e;d=k;g=s}else if(e<sec)sec=e}
+    return best<1.5&&sec-best>.25?{d:d,g:g,t:t}:null}
+  function guard(r,i,n,m){for(var j=0;j<n;j++)if(Math.abs(r[i+j]/m-1)>.75)return false;return true}
+  function runs(a){
+    var n=a.length,w=Math.max(8,Math.round(n/22)),e=[],pol=[],prev=null,i,j;
+    var lo=[],hi=[],B=8;for(i=0;i<n;i+=B){var mn=255,mx=0;for(j=i;j<Math.min(n,i+B);j++){if(a[j]<mn)mn=a[j];if(a[j]>mx)mx=a[j]}lo.push(mn);hi.push(mx)}
+    var R=Math.ceil(w/B),T=[];for(i=0;i<lo.length;i++){var m=255,x=0;for(j=Math.max(0,i-R);j<=Math.min(lo.length-1,i+R);j++){if(lo[j]<m)m=lo[j];if(hi[j]>x)x=hi[j]}T.push(x-m<28?-1:(x+m)/2)}
+    for(i=0;i<n;i++){var th=T[(i/B)|0],v=th<0?1:a[i]-th;if(prev!==null&&(v<0)!==(prev<0)){var f=Math.abs(prev)/(Math.abs(prev)+Math.abs(v)||1);e.push(i-1+f);pol.push(v<0)}prev=v}
+    return{e:e,p:pol}}
+  function line(a){
+    var q=runs(a),e=q.e,out=null,r=[],i;for(i=0;i+1<e.length;i++)r.push(e[i+1]-e[i]);
+    for(i=0;i<r.length&&!out;i++){if(!q.p[i])continue;out=one(r,i,59,95,6,i?r[i-1]:99999)||one(r,i,43,67,4,i?r[i-1]:99999)}
+    return out}
+  function one(r,s,N,M,D,quiet){
+    if(s+N>r.length)return null;var t=0,i;for(i=0;i<N;i++)t+=r[s+i];var m=t/M;
+    if(m<.9||quiet<m*3.5||(s+N<r.length&&r[s+N]<m*3.5)||!guard(r,s,3,m)||!guard(r,s+3+D*4,5,m)||!guard(r,s+N-3,3,m))return null;
+    var c='',par='',x;for(i=0;i<D;i++){x=digit(r,s+3+i*4,D===6);if(!x||Math.abs(x.t/m-7)>1.3)return null;c+=x.d;par+=x.g?'G':'L'}
+    for(i=0;i<D;i++){x=digit(r,s+8+D*4+i*4,false);if(!x||Math.abs(x.t/m-7)>1.3)return null;c+=x.d}
+    if(D===6){var f=FIRST.indexOf(par);if(f<0)return null;c=f+c}
+    if(!sum(c)||/^(\d)\1+$/.test(c))return null;
+    return c.length===13&&c[0]==='0'?c.slice(1):c}      // 美国 12 位条码：系统里不带前面的 0
+  function image(d,w,h){                                // d = RGBA
+    var g=new Uint8Array(w*h),i,k;for(i=0,k=0;i<g.length;i++,k+=4)g[i]=(d[k]*77+d[k+1]*150+d[k+2]*29)>>8;
+    var votes={},ang=[0,.07,-.07,.16,-.16,.28,-.28];
+    for(var z=0;z<ang.length;z++){var tn=Math.tan(ang[z]);
+      for(var y=1;y<12;y++){var y0=h*y/12,a=new Float32Array(w),ok=0;
+        for(var x=0;x<w;x++){var yy=y0+(x-w/2)*tn;if(yy<1||yy>=h-2){a[x]=255;continue}ok++;var Y=yy|0,f=yy-Y,o=Y*w+x;a[x]=(g[o]*(1-f)+g[o+w]*f)*.6+(g[o-w]+g[o+w])*.2}
+        if(ok<w*.5)continue;var c=line(a)||line(a.slice().reverse());if(c)votes[c]=(votes[c]||0)+1}
+      var b=top(votes);if(b&&b.n>=4)break}
+    return top(votes)}
+  function top(v){var b=null,s=0;for(var c in v){if(!b||v[c]>b.n){s=b?b.n:0;b={c:c,n:v[c]}}else if(v[c]>s)s=v[c]}return b&&b.n>s*2?b:null}
+  // 换了一款才自动加 1。同一款再扫到不自动加（分不清是下一件，还是同一件糊了一下），只记在 re 里，让店员按「＋1」
+  function Gate(){this.cur='';this.re='';this.seen=0;this.pend='';this.pt=0;this.pn=0}
+  Gate.prototype.feed=function(b,now){
+    if(!b)return null;
+    if(b.c===this.cur&&now-this.seen<1000){this.seen=now;return null}
+    if(this.pend!==b.c||now-this.pt>600){this.pend=b.c;this.pn=0}
+    this.pn+=b.n;this.pt=now;
+    if(this.pn<(b.c.length===8?6:3))return null;
+    var same=b.c===this.cur;this.cur=b.c;this.seen=now;this.pend='';this.pn=0;this.re=same?b.c:'';return same?null:b.c};
+  return{image:image,line:line,sum:sum,Gate:Gate}})();
+</script>
+<script>
+var $=function(i){return document.getElementById(i)},u=navigator.userAgent,t0=0,seen=[],R={};
+var phone=/iPhone|iPad/.test(u)?'iPhone '+((u.match(/OS (\d+[_\d]*)/)||[])[1]||'').replace(/_/g,'.'):/Android/.test(u)?'安卓 '+((u.match(/Android ([\d.]+)/)||[])[1]||''):'电脑';
+var app=/MicroMessenger/i.test(u)?'微信里':/CriOS|Chrome/.test(u)?'Chrome':/Safari/.test(u)?'Safari':'别的';
+R['手机']=[phone+' · '+app,1];
+var old=null,can=0;try{old=localStorage.getItem('cam_t');localStorage.setItem('cam_t',String(Date.now()));can=1}catch(e){}
+function hm(t){var d=new Date(t);return d.getDate()+'日 '+d.getHours()+':'+('0'+d.getMinutes()).slice(-2)}
+R['记住东西']=!can?['不能存',0]:old?['记得，上次 '+hm(+old),1]:['第一次打开（或者没记住）',2];
+R['相机']=['还没开',2];R['声音']=['开相机后听「嘀」',2];R['读到']=['0 个条码',2];
+function show(){$('o').innerHTML=Object.keys(R).map(function(k){return'<div class="row"><span>'+k+'</span><b class="'+['r','g',''][R[k][1]]+'"></b></div>'}).join('');[].forEach.call($('o').querySelectorAll('b'),function(b,i){b.textContent=R[Object.keys(R)[i]][0]})}
+show();
+var ac;function beep(){try{var o=ac.createOscillator(),g=ac.createGain();o.frequency.value=1150;g.gain.value=.2;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.12)}catch(e){}R['声音']=[ac&&ac.state==='running'?'手机说响了，你听到了吗':'没响',ac&&ac.state==='running'?1:0]}
+function got(c,how){var s=how||((Date.now()-t0)/1000).toFixed(1)+' 秒';t0=Date.now();if(seen.indexOf(c)<0)seen.push(c);$('last').textContent=c;R['读到']=[seen.length+' 个条码（这个 '+s+'）',1];$('v').className='ok';setTimeout(function(){$('v').className=''},350);beep();show()}
+function bad(e){var n=e&&e.name||String(e);$('v').style.display='none';$('go').style.display='';R['相机']=['打不开：'+n,0];show();$('last').textContent='相机打不开，请截图'}
+$('go').onclick=function(){
+  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.resume)ac.resume()}catch(e){}
+  R['相机']=['正在开…',2];show();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return bad('这个浏览器不给用相机');
+  navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}}).then(function(s){
+    var vd=document.querySelector('video'),cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true}),gt=new SC.Gate(),T0=Date.now(),black=0;
+    $('v').style.display='block';$('go').style.display='none';vd.srcObject=s;var p=vd.play();if(p&&p.catch)p.catch(bad);t0=Date.now();
+    (function loop(){var w=vd.videoWidth,h=vd.videoHeight;
+      if(w){if(R['相机'][1]!==1){R['相机']=['打开了 '+w+'×'+h,1];show()}
+        var bw=vd.clientWidth,bh=vd.clientHeight,k=Math.max(bw/w,bh/h),sw=bw*.94/k,sh=bh*.5/k,W=Math.min(1100,Math.round(sw)),H=Math.max(40,Math.round(sh*W/sw));cv.width=W;cv.height=H;cx.drawImage(vd,(w-sw)/2,(h-sh)/2,sw,sh,0,0,W,H);var c=gt.feed(SC.image(cx.getImageData(0,0,W,H).data,W,H),Date.now());if(c)got(c)}
+      else if(!black&&Date.now()-T0>6000){black=1;R['相机']=['开了但没有画面',0];show()}
+      setTimeout(loop,60)})()}).catch(bad)};
+$('ph').onchange=function(){var f=this.files[0];if(!f)return;var im=new Image(),me=this;im.onload=function(){var c=null;[1100,1600,750].some(function(W){var cv=document.createElement('canvas'),H=Math.round(im.height*W/im.width),x=cv.getContext('2d');cv.width=W;cv.height=H;x.drawImage(im,0,0,W,H);c=SC.image(x.getImageData(0,0,W,H).data,W,H);return c&&c.n>=2});URL.revokeObjectURL(im.src);me.value='';if(c&&c.n>=2)got(c.c,'拍照');else $('last').textContent='照片没读到，拍近一点、横着拍'};im.src=URL.createObjectURL(f)};
+</script></body></html>
